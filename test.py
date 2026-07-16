@@ -27,13 +27,15 @@ def generate_text(model,tokenizer,prompt,max_new_tokens,eot_id):
         idx = torch.cat([idx,next_token],dim=1)
         text = tokenizer.decode([token])
         if text != '<|endoftext|>':
-            print(text,end='',flush=True)        
+            print(text,end='',flush=True) 
+        else:
+            break       
     total_time = time.perf_counter() - start_time
     print()
     print(f'\n\nspeed: {tokens_generated/total_time:.2f} tokens/sec')
 
 if __name__ == '__main__':
-    max_new_tokens = 500 
+    max_new_tokens = 400 
  
     torch.manual_seed(1337)
  

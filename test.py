@@ -11,13 +11,16 @@ from tokenizer import GPT2Tokenizer
 def generate_text(model,tokenizer,prompt,max_new_tokens,eot_id):
     ids = tokenizer.encode(prompt)
     idx = torch.tensor([ids],dtype=torch.long,device=config.device)
+    context_window = config.CONTEXT_WINDOW
     print(prompt, end="", flush=True)
 
     tokens_generated = 0
 
     start_time = time.perf_counter()
     for _ in range(max_new_tokens):
-        logits = model(idx)
+        idx_cond = idx if idx.size(1) <= context_window else idx[:, -context_window:]
+
+        logits = model(idx_cond)
         logits = logits[:,-1,:]
         next_token = torch.argmax(logits,dim=-1,keepdim=True)
         token = next_token.item()
@@ -27,15 +30,13 @@ def generate_text(model,tokenizer,prompt,max_new_tokens,eot_id):
         idx = torch.cat([idx,next_token],dim=1)
         text = tokenizer.decode([token])
         if text != '<|endoftext|>':
-            print(text,end='',flush=True) 
-        else:
-            break       
+            print(text,end='',flush=True)         
     total_time = time.perf_counter() - start_time
     print()
-    print(f'\n\nspeed: {tokens_generated/total_time:.2f} tokens/sec')
+    print(f'\n\nspeed: {tokens_generated/total_time:.2f} tokens/sec | Total tokens = {tokens_generated}')
 
 if __name__ == '__main__':
-    max_new_tokens = 400 
+    max_new_tokens = 1000
  
     torch.manual_seed(1337)
  
@@ -50,9 +51,10 @@ if __name__ == '__main__':
     print("Loading Tokenizer..")
     tokenizer = GPT2Tokenizer()
     tokenizer.load(config.DATA_DIR)
-    eot_id = tokenizer.encode("<|endoftext|>")[0]
 
-    # create model
+    eot_id = tokenizer.tokenizer.token_to_id("<|endoftext|>")
+    
+    
     decoder = Decoder(embed_dim=config.N_EMBED,n_heads=config.N_HEAD,n_decoder_modules=config.DECODER_BLOCKS,).to(config.device)
 
     target_embed = InputEmbedding(embedding_dim=config.N_EMBED,vocab_size=config.VOCAB_SIZE).to(config.device)

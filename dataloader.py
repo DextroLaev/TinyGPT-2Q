@@ -33,7 +33,7 @@ def build_dataloaders(distributed=False, num_workers=2):
         pin_memory=True,
         drop_last=True,
         worker_init_fn=None,
-        persistent_workers=False,
+        persistent_workers=True,
     )
 
     val_loader = DataLoader(
@@ -45,7 +45,7 @@ def build_dataloaders(distributed=False, num_workers=2):
         pin_memory=True,
         drop_last=True,
         worker_init_fn=None,
-        persistent_workers=False,
+        persistent_workers=True,
     )
 
     return train_loader, val_loader, train_sampler

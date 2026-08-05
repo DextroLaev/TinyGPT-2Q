@@ -1,43 +1,7 @@
 import torch.nn as nn
 import torch
 import torch.nn.functional as F
-from config import *
-
-class Attention(nn.Module):
-    def __init__(self,embedding_dim,projection_dim,mask_attention=False):
-        super(Attention,self).__init__()
-
-        # typically embedding_dim == projection_dim
-        self.embedding_dim = embedding_dim
-        self.projection_dim = projection_dim
-        self.mask_attention = mask_attention
-
-        # Transformation matrices used to extract 3 different vectors from a single vector
-        self.W_q = nn.Linear(self.embedding_dim,self.projection_dim)
-        self.W_k = nn.Linear(self.embedding_dim,self.projection_dim)
-        self.W_v = nn.Linear(self.embedding_dim,self.projection_dim)
-    
-    def forward(self,query_embed, key_embed,value_embed,padding_mask=None):
-        # perform Qk^T/sqrt(query**0.5)
-
-        
-        query  = self.W_q(query_embed)
-        key = self.W_k(key_embed)
-        value = self.W_v(value_embed)
-
-
-        score = torch.matmul(query,key.transpose(-2,-1))/ (query.size(-1)**0.5)
-
-        if padding_mask is not None:
-            while padding_mask.dim() > score.dim():
-                padding_mask = padding_mask.squeeze(1)
-            score = score.masked_fill(padding_mask==0,torch.finfo(score.dtype).min)
-
-        soft = F.softmax(score,dim=-1)
-        soft = torch.nan_to_num(soft, nan=0.0)    
-        out = torch.matmul(soft,value)
-        return out
-        
+from config import *        
 
 class MultiHeadAttention(nn.Module):
     def __init__(self,number_of_heads=8,embed_dim=512,mask_attention=False):
@@ -45,18 +9,53 @@ class MultiHeadAttention(nn.Module):
 
         self.project_dim = embed_dim//number_of_heads
         self.number_of_heads = number_of_heads
-        
-        # Multihead attention is nothing but collection of different attention modules
-        self.attention_module = nn.ModuleList([Attention(embed_dim,self.project_dim,mask_attention) for i in range(self.number_of_heads)])
+        self.embed_dim = embed_dim
+        self.mask_attention = mask_attention
 
-        # To get back the origin embedding_dim 
-        self.linear = nn.Linear(self.project_dim*self.number_of_heads,embed_dim)
+        # The attention matrices
+        self.W_q = nn.Linear(self.embed_dim,self.embed_dim)
+        self.W_k = nn.Linear(self.embed_dim,self.embed_dim)
+        self.W_v = nn.Linear(self.embed_dim,self.embed_dim)
+
+        # get back the origin embeddings
+        self.linear = nn.Linear(self.embed_dim,self.embed_dim)        
 
     def forward(self,query_embed,key_embed,value_embed,padding_mask=None):
-        # Compute all attention head values -> concat them -> get the original embedding_dim
-        head_output = [attention(query_embed,key_embed,value_embed,padding_mask) for attention in self.attention_module]
-        concat = torch.cat(head_output,dim=-1)
-        return self.linear(concat)
+
+
+        # batch_size, seq_length, embedding_dim
+        B,L,_ = query_embed.shape
+
+        # compute Q,K,V altogether
+        Q = self.W_q(query_embed)
+        K = self.W_k(key_embed)
+        V = self.W_v(value_embed)
+
+        # split the Q,K,V to heads dimensions
+        Q = Q.view(B,L,self.number_of_heads,self.project_dim)
+        K = K.view(B,L,self.number_of_heads,self.project_dim)
+        V = V.view(B,L,self.number_of_heads,self.project_dim)
+
+        # transpose them to perform attention calculation
+        Q = Q.transpose(1,2)
+        K = K.transpose(1,2)
+        V = V.transpose(1,2)
+
+        # perform attention mechanism
+        score = torch.matmul(Q,K.transpose(-2,-1)) / (self.project_dim ** 0.5)
+
+        if padding_mask is not None:
+            score = score.masked_fill(padding_mask==0,torch.finfo(score.dtype).min)
+
+        soft = F.softmax(score,dim=-1)
+        soft = torch.nan_to_num(soft, nan=0.0)    
+        out = torch.matmul(soft,V)
+
+        # merge the heads
+        out = out.transpose(1,2)
+        out = out.contiguous().view(B,L,self.embed_dim)
+        
+        return self.linear(out)
 
 class DecoderModule(nn.Module):
     
